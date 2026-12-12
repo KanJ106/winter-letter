@@ -325,7 +325,7 @@ body.justLit #crown{animation-delay:.84s}
           <linearGradient id="stamp" x1=".2" x2=".7" y2="1">
             <stop stop-color="#88314a"/><stop offset=".21" stop-color="#b64b62"/><stop offset=".59" stop-color="#d57a86"/><stop offset=".95" stop-color="#ed9198"/><stop offset="1" stop-color="#ffbdb4"/>
           </linearGradient>
-          <path id="lip" d="M-5-57C4-57 10-59 17-56S24-51 29-50C39-48 47-39 49-31S56-23 57-11 56-1 58 6 54 20 51 25 49 34 44 39 35 43 29 49 16 55 8 55 2 59-9 57-17 53-25 52-38 46-43 39-48 28-54 20-58 5-57-4-59-18-52-26-49-35-40-44-31-47-27-54-16-56Z"/>
+          <path id="lip" d="M-5-57C4-57 10-59 17-56S24-51 29-50C39-48 47-39 49-31S56-23 57-11 56-1 58 6 54 20 51 25 49 34 44 39 35 43 29 49 16 55 8 55 2 59-9 57-17 53-25 52-38 46-43 39-48 28-54 20-58 5-57-4-59-18-52-26-49-35-40-44-31-47-27-54-16-56-5-57Z"/>
         </defs>
         <use href="#lip" transform="translate(0 2)" fill="#7d2a44"/>
         <use href="#lip" fill="url(#waxCore)" stroke="url(#waxLip)" stroke-width="3"/>
@@ -503,11 +503,15 @@ for(let i=0;i<1350*density;i++){
 }
 for(let i=0;i<54;i++)glows.push({x:rand(),y:rand(),s:.008+.17*rand()**3,a:.013+rand()**2*.08,t:choice([6,3,3,5]),w:rand()*tau});
 let time=0,last=0,bloomStart=null;
+const cameraButton=document.getElementById('cameraBtn'),viewer=document.getElementById('viewer');
 function render(ms){
  requestAnimationFrame(render);
- if(ms-last<(reduced?45:gl?14:30))return;
- const dt=Math.min(.055,(ms-last)*.001);time+=dt;last=ms;
- spread+=clamp(target-spread,-dt*(reduced?4:1.07),dt*(reduced?4:.83));
+ const gestures=cameraButton.getAttribute('aria-pressed')==='true';
+ const frame=!viewer.hidden?84:reduced?45:gestures||!gl?30:14;
+ if(ms-last<frame)return;
+ const elapsed=(ms-last)*.001,dt=Math.min(.055,elapsed);time+=dt;last=ms;
+ const step=gestures?Math.min(.12,elapsed):dt;
+ spread+=clamp(target-spread,-step*(reduced?4:gestures?2.4:1.07),step*(reduced?4:gestures?2:.83));
  if(Math.abs(zAim-zoom)>.0001){zoom+=(zAim-zoom)*Math.min(1,dt*9);main.style.setProperty("--top",top+L*.5*(1-zoom)+"px");main.style.setProperty("--foot",foot+L*.54*(zoom-1)+"px")}
  if(gl)gl.clear(gl.COLOR_BUFFER_BIT);else ctx.clearRect(0,0,W,H);
  v*=Math.exp(-dt*4);dragAngle+=v*dt;rotation+=(dragAngle-rotation)*Math.min(1,dt*10);
@@ -569,12 +573,119 @@ requestAnimationFrame(render);
 
 </script>
 <script>
-// Load MediaPipe only after the user opts in. No frames are sent to a server.
+// Prepare only code and model weights. There is no camera access in this file.
+(function(root){
+ 'use strict';
+ const manifest={"shared":{"files":{"hands.js":45581,"hands.binarypb":550,"hands_solution_packed_assets_loader.js":8261,"hands_solution_packed_assets.data":1985451,"hand_landmark_lite.tflite":2071408},"chunks":[["54ce13d28d457c8aab41e2b26aa85e3d8077c0968ad0676c428fa440d94bedad",655360],["8356f1ad239ed3e9ea692156a811ec9dcc47a2df38ca7103bc5e0146c9670856",655360],["dea75171fd0e9b14c8bb6fcbdc8c9b3a8fc7054d2bab4247ff6477b7d3d60929",655360],["447e7e80175eaede020589974f86c4fcee3bd8344428cb1039e61e5f737464af",655360],["f43ad96869b39fd18b26c560f6fe0a3c2eb42db5c8078fca8c428c0d1c9c0089",655360],["83e349fac8e40ddfad12c2f2179ba26305446a63c8927722ae4d2b52111b22b3",312678]]},"vector":{"files":{"hands_solution_simd_wasm_bin.js":276479,"hands_solution_simd_wasm_bin.wasm":6026259},"chunks":[["c672bba176b526d25b9938a7749a70af37bb5d5238a28b62686f5e1da90680d5",655360],["fc635adeaee80456f3c6fc55efe6751214b0fe74723f089e1c2e103ad29731ce",655360],["de74a623037e70b1bb63e336290f3d58fdd146361f8ff0eb230e08ef0dffa459",580450]]},"scalar":{"files":{"hands_solution_wasm_bin.js":276474,"hands_solution_wasm_bin.wasm":5917209},"chunks":[["ccce13e5024533d69062a8b079a43acfc09fadc5d2fbfa074344429c490bd524",655360],["c9fb534ecb12284713166c89119e7dda421ba36e3cc33780eefcefda7745fa80",655360],["06d22dfb694a345689587dcd27199aa4ff9b3d8bcf17c8e1adf51bbca806cb7c",578994]]}};
+ const base=new URL('./hand-assets/',location.href).href;
+ const capable=!!(root.isSecureContext && root.WebAssembly && root.crypto?.subtle &&
+   root.DecompressionStream && root.ReadableStream && root.AbortController);
+ const simd=capable && WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,10,9,1,7,0,65,0,253,15,26,11]));
+ const groups=[manifest.shared,simd?manifest.vector:manifest.scalar];
+ const total=groups.flatMap(g=>g.chunks).reduce((s,c)=>s+c[1],0);
+ const loaded=new Map(),memory=new Map();
+ let inflight=null,percent=0,watcher=null;
+ function report(id,n){
+   loaded.set(id,n);
+   const next=Math.min(100,Math.floor(100*Array.from(loaded.values()).reduce((s,x)=>s+x,0)/total));
+   if(next>percent){percent=next;watcher?.(percent)}
+ }
+ async function valid(bytes,id,length){
+   if(bytes.byteLength!==length)return false;
+   const digest=await crypto.subtle.digest('SHA-256',bytes);
+   return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')===id;
+ }
+ async function request(url,id,length,retry){
+   const controller=new AbortController();
+   let timer;
+   const reset=()=>{clearTimeout(timer);timer=setTimeout(()=>controller.abort(),24000)};
+   try{
+     reset();
+     const r=await fetch(url,{signal:controller.signal,cache:retry?'reload':'default',credentials:'omit'});
+     if(!r.ok||!r.body)throw Error('HTTP '+r.status);
+     const reader=r.body.getReader(),bytes=new Uint8Array(length);
+     let pos=0;
+     for(;;){
+       const {done,value}=await reader.read();
+       if(done)break;
+       reset();bytes.set(value,pos);pos+=value.length;
+       report(id,Math.min(pos,length-1));
+     }
+     if(pos!==length||!await valid(bytes,id,length))throw Error('Bad chunk');
+     return bytes;
+   }finally{clearTimeout(timer)}
+ }
+ async function getChunk([id,length],store){
+   if(memory.has(id))return memory.get(id);
+   const url=base+'lite/'+id.slice(0,18)+'.bin';
+   if(store)try{
+     const cached=await store.match(url);
+     if(cached){
+       const bytes=new Uint8Array(await cached.arrayBuffer());
+       if(await valid(bytes,id,length)){report(id,length);return bytes}
+       await store.delete(url);
+     }
+   }catch(_){}
+   let data;
+   try{data=await request(url,id,length,false)}
+   catch(_){data=await request(url,id,length,true)}
+   report(id,length);
+   memory.set(id,data);
+   if(store)store.put(url,new Response(data)).catch(()=>{});
+   return data;
+ }
+ async function download(){
+   if(!capable)return null;
+   let store;
+   try{store=await caches.open('winter-letter-hand-assets-1')}catch(_){}
+   const chunks=groups.flatMap(g=>g.chunks),queue=chunks.slice(),values=new Map();
+   let error;
+   async function worker(){
+     while(queue.length){
+       const chunk=queue.shift();
+       try{values.set(chunk[0],await getChunk(chunk,store))}
+       catch(e){error=e}
+     }
+   }
+   await Promise.all(Array.from({length:6},worker));
+   if(error)throw error;
+   const blobs={};
+   for(const group of groups){
+     const archive=new Blob(group.chunks.map(c=>values.get(c[0])));
+     const stream=archive.stream().pipeThrough(new DecompressionStream('gzip'));
+     const unpacked=await new Response(stream).blob();
+     let offset=0;
+     for(const [name,len] of Object.entries(group.files)){
+       const mime=name.endsWith('.js')?'application/javascript':name.endsWith('.wasm')?'application/wasm':'application/octet-stream';
+       blobs[name]=unpacked.slice(offset,offset+len,mime);
+       offset+=len;
+     }
+     if(offset!==unpacked.size)throw Error('Invalid archive');
+   }
+   memory.clear();
+   return Object.fromEntries(Object.entries(blobs).map(([name,b])=>[name,URL.createObjectURL(b)]));
+ }
+ function load(){
+   if(!inflight)inflight=download().catch(e=>{inflight=null;throw e});
+   return inflight;
+ }
+ function warm(){
+   const net=navigator.connection;
+   if(!capable||!navigator.mediaDevices?.getUserMedia||net?.saveData||/2g/.test(net?.effectiveType||'')||document.hidden)return;
+   load().catch(()=>{});
+ }
+ for(const id of ['openLetter','skipLetter','lightTree']){
+   document.getElementById(id).addEventListener('click',warm,{once:true});
+ }
+ root.TreeKit={base,load,watch(fn){watcher=fn;if(capable)fn?.(percent)}};
+})(window);
+
+// Only start the camera on an explicit gesture request. Frames stay local.
 (function (root) {
   'use strict';
+  const kit = root.TreeKit;
   const clamp = n => Math.min(1, Math.max(0, n));
   let active = null;
-
 
   // Distances are measured in units of the palm, in the camera's aspect ratio.
   function classify(p, aspect, previous) {
@@ -617,7 +728,7 @@ requestAnimationFrame(render);
         if (pending !== guess) {
           pending = guess;
           since = now;
-        } else if (now - since >= (guess === 'idle' ? 105 : 70)) {
+        } else if (now - since >= (guess === 'idle' ? 105 : 30)) {
           stable = guess;
         }
         points = raw.map((pt,i) => {
@@ -647,12 +758,12 @@ requestAnimationFrame(render);
     return Promise.race([promise, limit]).finally(()=>clearTimeout(timer));
   }
 
-  function loadHands(base) {
+  function loadHands(src) {
     if (typeof root.Hands === 'function') return Promise.resolve();
     const tag = document.createElement('script');
     const done = new Promise((resolve,reject) => {
       tag.async = true;
-      tag.src = base + 'hands.js';
+      tag.src = src;
       tag.crossOrigin = 'anonymous';
       tag.onload = () => typeof root.Hands === 'function' ? resolve() : reject(new Error('hands'));
       tag.onerror = () => reject(new Error('script'));
@@ -670,6 +781,7 @@ requestAnimationFrame(render);
     const s = active;
     if (!s) return;
     active = null;
+    kit.watch(null);
     cancelAnimationFrame(s.raf);
     root.removeEventListener('pagehide', s.pagehide);
     if (s.stream) {
@@ -690,17 +802,16 @@ requestAnimationFrame(render);
     s.status('error', message);
   }
 
-  async function init(s) {
-    const override = root.TREE_HANDS_BASE;
-    const sources = [override,override];
-    for (let i = 0; i < sources.length && active === s; i++) {
-      const base = sources[i].replace(/\/?$/, '/');
-      if (i) s.status('loading','手势资源加载较慢，正在重试…');
+  async function init(s, files) {
+    for (let i = 0; i < (files?2:1) && active === s; i++) {
+      const local = files && i===0;
+      const locateFile = name => local && files[name] || kit.base + name;
+      s.status('loading',local?'正在启动手势识别…':'正在加载兼容版手势识别…');
       let engine;
       try {
-        await loadHands(base);
+        await loadHands(locateFile('hands.js'));
         if (active !== s) return;
-        engine = new root.Hands({locateFile:file=>base + file});
+        engine = new root.Hands({locateFile});
         engine.setOptions({selfieMode:false, maxNumHands:1, modelComplexity:0,
           minDetectionConfidence:.58, minTrackingConfidence:.54});
         engine.onResults(result => {
@@ -709,10 +820,9 @@ requestAnimationFrame(render);
           const coords = result.multiHandLandmarks && result.multiHandLandmarks[0];
           s.state(s.track(coords, aspect, performance.now()));
         });
-        await deadline(engine.initialize(), 105000, 'model');
+        await deadline(engine.initialize(), local?14000:105000, 'model');
         if (active !== s) { release(engine); return; }
         s.engine = engine;
-        
         return;
       } catch (_) {
         release(engine);
@@ -731,7 +841,7 @@ requestAnimationFrame(render);
       } else if (!s.stream.active || v.srcObject !== s.stream) {
         s.disconnected();
         return;
-      } else if (time - last >= 48 && v.readyState >= 2 && lastTime !== v.currentTime) {
+      } else if (time - last >= 32 && v.readyState >= 2 && lastTime !== v.currentTime) {
         last = lastFrame = time;
         lastTime = v.currentTime;
         try {
@@ -764,9 +874,11 @@ requestAnimationFrame(render);
     root.addEventListener('pagehide', s.pagehide);
     s.status('loading', '请允许使用前置摄像头。');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio:false, video:{facingMode:'user', width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:24}}
+      const permission = navigator.mediaDevices.getUserMedia({
+        audio:false, video:{facingMode:'user', width:{ideal:480}, height:{ideal:360}, frameRate:{ideal:24}}
       });
+      const assets=kit.load().catch(()=>null);
+      const stream = await permission;
       if (active !== s) { stream.getTracks().forEach(t=>t.stop()); return false; }
       s.stream = stream;
       stream.getVideoTracks().forEach(t=>t.addEventListener('ended', s.disconnected));
@@ -775,8 +887,17 @@ requestAnimationFrame(render);
       video.srcObject = stream;
       await deadline(video.play(), 12000, 'video');
       if (active !== s) return false;
-      s.status('loading','正在加载手势识别，首次需要一点时间…');
-      await init(s);
+      let shown=-1;
+      kit.watch(n=>{
+        if(active!==s||n===shown)return;
+        if(n<100 && shown>=0 && n<shown+2)return;
+        shown=n;
+        s.status('loading',n===100?'正在启动手势识别…':'正在准备手势 '+n+'% · 可以先点照片');
+      });
+      const files=await assets;
+      if(active!==s)return false;
+      kit.watch(null);
+      await init(s,files);
       if (active !== s) return false;
       s.status('ready','手势已开启');
       run(s);
@@ -804,7 +925,6 @@ requestAnimationFrame(render);
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const viewer=$('#viewer'),photo=$('#portrait'),vid=$('video'),monitor=$('#monitor'),camera=$('#cameraBtn'),note=$('#notice'),pager=$('#pages');
 const hands=window.TreeHands,tree=window.noelTree;
-if(location.protocol!=='file:')window.TREE_HANDS_BASE=new URL('./hand-assets/',location.href).href;
 let mode='tree',lastMode='tree',active=false,gesture='none',lastX=null,hideTimer,files=[],idx=0,enabled=false,ac,vol,beat,timer,seq=0;
 const demo=photo.querySelector('img').src;$('.frame img').src=demo;
 function tip(msg,duration=4600){

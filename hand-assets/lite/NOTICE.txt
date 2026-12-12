@@ -1,0 +1,2 @@
+MediaPipe Hands, Apache License 2.0 (see ../LICENSE.txt).
+Modified for Winter Letter: removed the unused full palm detector and adjusted the loader offsets. Packaged as gzip chunks.
